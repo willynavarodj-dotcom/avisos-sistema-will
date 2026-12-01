@@ -1,0 +1,6 @@
+# privado o local: no se sube a GitHub
+telegram_chat.txt
+estado_alertas.json
+registro_alertas.txt
+github_repo.txt
+__pycache__/

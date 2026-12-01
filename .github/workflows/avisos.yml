@@ -1,0 +1,46 @@
+# Avisos de Sistema Will en la nube: cada 5 min, lunes a viernes, 6:00-16:00 NY (10-21 UTC cubre invierno y verano).
+# Calla si la PC dio señal de vida hace menos de 10 min (variable PC_LATIDO).
+name: avisos
+on:
+  schedule:
+    - cron: "*/5 10-21 * * 1-5"
+  workflow_dispatch:
+concurrency: avisos
+jobs:
+  revisar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: ¿PC activa?
+        id: pc
+        env:
+          PC_LATIDO: ${{ vars.PC_LATIDO }}
+        run: |
+          edad=$(( $(date +%s) - ${PC_LATIDO:-0} ))
+          if [ "$edad" -lt 600 ]; then echo "PC activa hace ${edad}s: pausa"; echo "pausa=1" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@v4
+        if: steps.pc.outputs.pausa != '1'
+      - uses: actions/setup-python@v5
+        if: steps.pc.outputs.pausa != '1'
+        with:
+          python-version: "3.12"
+      - if: steps.pc.outputs.pausa != '1'
+        run: pip install --quiet yfinance pandas numpy
+      - uses: actions/cache/restore@v4
+        if: steps.pc.outputs.pausa != '1'
+        with:
+          path: estado_alertas.json
+          key: estado-${{ github.run_id }}
+          restore-keys: estado-
+      - if: steps.pc.outputs.pausa != '1'
+        run: python alertas.py --nube
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          PC_LATIDO: ${{ vars.PC_LATIDO }}
+          ESTADO_PC: ${{ vars.ESTADO_PC }}
+      - uses: actions/cache/save@v4
+        if: steps.pc.outputs.pausa != '1' && always()
+        with:
+          path: estado_alertas.json
+          key: estado-${{ github.run_id }}
