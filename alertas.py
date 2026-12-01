@@ -372,8 +372,15 @@ def latido(estado):
         for nombre, valor in (("PC_LATIDO", str(int(time.time()))), ("ESTADO_PC", json.dumps(estado))):
             subprocess.run([gh, "variable", "set", nombre, "--repo", repo, "--body", valor],
                            timeout=30, capture_output=True, check=True)
+        global _HABILITADO
+        if _HABILITADO != datetime.now().date():  # GitHub apaga los flujos programados tras 60 días sin cambios
+            subprocess.run([gh, "workflow", "enable", "avisos.yml", "--repo", repo], timeout=30, capture_output=True)
+            _HABILITADO = datetime.now().date()
     except Exception as e:
         print("Señal de vida a GitHub: no se pudo enviar", type(e).__name__, flush=True)
+
+
+_HABILITADO = None
 
 
 def pausado(latido_seg, ahora_seg):
