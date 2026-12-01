@@ -397,7 +397,8 @@ def nube():
 def main():
     if "--prueba" in sys.argv:
         autoprueba()
-        notificar("Sistema Will: prueba", "Si ves este aviso, las notificaciones funcionan.")
+        desde = " (desde GitHub)" if os.environ.get("GITHUB_ACTIONS") else ""
+        notificar(f"Sistema Will: prueba{desde}", "Si ves este aviso, las notificaciones funcionan.")
         return
     if NUBE:
         nube()

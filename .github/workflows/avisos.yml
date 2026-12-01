@@ -5,6 +5,11 @@ on:
   schedule:
     - cron: "*/5 10-21 * * 1-5"
   workflow_dispatch:
+    inputs:
+      prueba:
+        description: "Mandar un mensaje de prueba a Telegram"
+        type: boolean
+        default: false
 concurrency: avisos
 jobs:
   revisar:
@@ -33,7 +38,7 @@ jobs:
           key: estado-${{ github.run_id }}
           restore-keys: estado-
       - if: steps.pc.outputs.pausa != '1'
-        run: python alertas.py --nube
+        run: python alertas.py ${{ inputs.prueba && '--prueba' || '--nube' }}
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
