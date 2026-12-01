@@ -197,6 +197,19 @@ def ema_1h(v1):
     return None
 
 
+def lado_ema(v, n=50):
+    """+1 si la última vela cerrada está sobre su EMA n, -1 si está debajo (filtro de la FVG del NASDAQ con velas de 1 h)."""
+    c = v["Close"]
+    return 1 if c.iloc[-1] > c.ewm(span=n, adjust=False).mean().iloc[-1] else -1
+
+
+def sobre_ema_diaria(d5, hoy, n=20):
+    """¿El cierre de ayer (días NY 00-24 h) está sobre la EMA n de los cierres diarios? (filtro del cruce EMA 1 h del oro)"""
+    previo = d5[d5.index.normalize() < hoy]
+    c = previo["Close"].groupby(previo.index.normalize()).last()
+    return bool(c.iloc[-1] > c.ewm(span=n, adjust=False).mean().iloc[-1])
+
+
 def ema_4h(v4):
     """Setup EMA 21/89 + RSI 55–75 + ATR sobre su media, en la última vela de 4 h (y no en la anterior)."""
     if len(v4) < 120:
@@ -292,8 +305,14 @@ def revisar(estado):
                 lado, e, sl, tp = r
                 # NASDAQ: las FVG llenadas antes de 9:30 NY perdieron en el backtest (PF 0,76)
                 ojo = " NASDAQ: si se llena antes de las 9:30, NO la tomes." if tk == "NQ=F" and v15.index[-1].hour * 60 + v15.index[-1].minute < 570 else ""
-                notificar(f"FVG 15 min en {nombre}: {'COMPRA' if lado > 0 else 'VENTA'}",
-                          f"Orden límite {f(e)}, SL {f(sl)}, TP {f(tp)}. Vale 3 h.{ojo} Precios de futuros: revisa Sistema Will.")
+                # NASDAQ: solo a favor de la EMA 50 de 1 h (backtest PF 1,26 -> 1,55; las de en contra perdían)
+                if tk == "NQ=F" and lado != lado_ema(cerradas(velas(d5, "1h"), 60, ahora)):
+                    notificar(f"FVG 15 min en {nombre}: NO TOMAR",
+                              f"Hay FVG de {'compra' if lado > 0 else 'venta'}, pero va contra la EMA 50 de 1 h. No pongas la orden.")
+                else:
+                    notificar(f"FVG 15 min en {nombre}: {'COMPRA' if lado > 0 else 'VENTA'}",
+                              f"Orden límite {f(e)}, SL {f(sl)}, TP {f(tp)}. Vale 3 h.{ojo} Si cruza la EMA 50 de 1 h antes de llenarse, cancélala. "
+                              "Precios de futuros: revisa Sistema Will.")
                 estado[k] = 1
         # Oro: EMA 1 h y EMA 21/89 4 h (solo compras)
         if tk == "GC=F":
@@ -301,6 +320,9 @@ def revisar(estado):
             r = ema_1h(v1)
             if r:
                 k = f"ema1h|{r[0]}|{v1.index[-1]}"
+                # solo compras con el oro sobre su EMA 20 diaria (backtest PF 1,84 -> 2,35)
+                if r[0] == "entrada" and not sobre_ema_diaria(d5, hoy):
+                    estado[k] = 1
                 if k not in estado and (r[0] == "entrada" or estado.get("ema1h_abierta")):
                     if r[0] == "entrada":
                         notificar("Oro 1 h: cruce EMA 9/21 · COMPRA",
@@ -337,6 +359,11 @@ def autoprueba():
     v.iloc[-1] = [101.9, 102.5, 100.6, 102.3]  # su mínimo 100,6 > máximo de dos velas antes (100,2)
     r = fvg_ultima(v)
     assert r and r[0] == 1 and abs(r[1] - 100.4) < 1e-9 and abs(r[2] - 99.8) < 1e-9, r
+    # filtros: EMA 50 de 1 h y EMA 20 diaria
+    sube = pd.DataFrame({"Close": np.linspace(100, 200, 80)}, index=pd.date_range("2026-11-01", periods=80, freq="1h"))
+    assert lado_ema(sube) == 1 and lado_ema(sube.iloc[::-1].set_axis(sube.index)) == -1
+    d5s = pd.DataFrame({"Close": np.repeat(np.linspace(100, 130, 30), 2)}, index=pd.date_range("2026-10-01", periods=60, freq="12h"))
+    assert sobre_ema_diaria(d5s, pd.Timestamp("2026-10-31")) and not sobre_ema_diaria(d5s.iloc[::-1].set_axis(d5s.index), pd.Timestamp("2026-10-31"))
     ev = [{"country": "USD", "impact": "High", "title": "Empleo", "date": "2026-12-04T08:30:00-05:00"},
           {"country": "EUR", "impact": "High", "title": "BCE", "date": "2026-12-04T07:45:00-05:00"},
           {"country": "USD", "impact": "Medium", "title": "Otra", "date": "2026-12-04T10:00:00-05:00"},
