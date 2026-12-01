@@ -365,10 +365,12 @@ def latido(estado):
     """PC -> GitHub: 'estoy prendida' + avisos ya enviados, para que GitHub calle y no repita."""
     if not REPO_FILE.exists():
         return
+    import shutil
     repo = REPO_FILE.read_text().strip()
+    gh = shutil.which("gh") or r"C:\Program Files\GitHub CLI\gh.exe"
     try:
         for nombre, valor in (("PC_LATIDO", str(int(time.time()))), ("ESTADO_PC", json.dumps(estado))):
-            subprocess.run(["gh", "variable", "set", nombre, "--repo", repo, "--body", valor],
+            subprocess.run([gh, "variable", "set", nombre, "--repo", repo, "--body", valor],
                            timeout=30, capture_output=True, check=True)
     except Exception as e:
         print("Señal de vida a GitHub: no se pudo enviar", type(e).__name__, flush=True)
