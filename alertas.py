@@ -77,6 +77,49 @@ def tg_chat():
     return str(chats[-1])
 
 
+def tg_foto(chat, png, texto):
+    """Manda una foto con texto (multipart, sin librerías extra)."""
+    import urllib.request
+    import uuid
+    b = uuid.uuid4().hex
+    nl = "\r\n"
+    campo = lambda n, v: f'--{b}{nl}Content-Disposition: form-data; name="{n}"{nl}{nl}{v}{nl}'.encode()
+    partes = [campo("chat_id", chat), campo("caption", texto[:1000]),
+              f'--{b}{nl}Content-Disposition: form-data; name="photo"; filename="grafico.png"{nl}Content-Type: image/png{nl}{nl}'.encode(),
+              Path(png).read_bytes(), f"{nl}--{b}--{nl}".encode()]
+    req = urllib.request.Request(f"https://api.telegram.org/bot{tg_token()}/sendPhoto", data=b"".join(partes),
+                                 headers={"Content-Type": f"multipart/form-data; boundary={b}"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return json.loads(r.read().decode()).get("ok", False)
+
+
+def carpetas_fotos():
+    """Donde MT5 (programa SistemaWill_Avisos) deja las fotos del gráfico con zonas."""
+    base = Path(os.environ.get("APPDATA", "")) / "MetaQuotes" / "Terminal"
+    return list(base.glob("*/MQL5/Files/SistemaWill_fotos"))
+
+
+def enviar_fotos(carpetas=None):
+    """Manda a Telegram cada foto que ya tiene su .txt (MT5 lo escribe al final) y borra los dos archivos."""
+    chat = None
+    for d in carpetas if carpetas is not None else carpetas_fotos():
+        for txt in sorted(d.glob("*.txt")):
+            png = txt.with_suffix(".png")
+            vieja = time.time() - txt.stat().st_mtime > 3600
+            if png.exists() and not vieja:
+                chat = chat or tg_chat()
+                if not chat:
+                    return
+                try:
+                    if not tg_foto(chat, png, txt.read_text(encoding="utf-8", errors="replace")):
+                        continue
+                except Exception as e:
+                    print("Foto a Telegram: no se pudo enviar", type(e).__name__, flush=True)
+                    continue  # se reintenta en la próxima vuelta (hasta 1 h)
+            txt.unlink(missing_ok=True)
+            png.unlink(missing_ok=True)
+
+
 def tg_enviar(titulo, texto):
     chat = tg_chat()
     if chat:
@@ -373,6 +416,13 @@ def autoprueba():
     hoy_iso = pd.Timestamp.now(tz=NY).date().isoformat()
     p = podar({f"fvg|NQ=F|{hoy_iso}": 1, "nr7|GC=F|2020-01-01": 1, "ema1h_abierta": 1})
     assert set(p) == {f"fvg|NQ=F|{hoy_iso}", "ema1h_abierta"}, p
+    # fotos: una sin .png o vieja se borra sin enviar (no llama a Telegram)
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        d = Path(tmp)
+        (d / "1.txt").write_text("sin foto", encoding="utf-8")
+        enviar_fotos([d])
+        assert not list(d.iterdir())
     print("autoprueba OK")
 
 
@@ -449,7 +499,12 @@ def main():
             print(f"{datetime.now():%H:%M} revisado", flush=True)
         except Exception as e:
             print("Error en la revisión:", e, flush=True)
-        time.sleep(120)
+        for _ in range(12):  # 2 minutos, mirando cada 10 s si MT5 dejó una foto
+            try:
+                enviar_fotos()
+            except Exception as e:
+                print("Error con las fotos:", e, flush=True)
+            time.sleep(10)
 
 
 if __name__ == "__main__":
